@@ -1,8 +1,8 @@
 /**
  * QueueFlow - Role-Based Access Control (Client-Side Auth Guard)
  * --------------------------------------------------------------------------
- * Protects staff.html and admin.html while keeping index.html, track.html,
- * and display.html 100% public.
+ * Protects staff.html and admin.html while keeping index.html, user.html,
+ * track.html, and display.html 100% public.
  */
 const QueueAuth = (() => {
   const SESSION_KEY = "queueflow_auth_session_v1";

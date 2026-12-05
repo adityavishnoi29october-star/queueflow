@@ -1,5 +1,5 @@
 /**
- * QueueFlow - Customer Token Portal (index.html)
+ * QueueFlow - Customer Token Portal (user.html)
  */
 (() => {
   const serviceGrid = document.getElementById("serviceGrid");
