@@ -7,99 +7,11 @@
   const servingCountBadge = document.getElementById("servingCountBadge");
   const upcomingCountBadge = document.getElementById("upcomingCountBadge");
   const liveClock = document.getElementById("liveClock");
-  const soundToggleBtn = document.getElementById("soundToggleBtn");
   const waitingTickerTrack = document.getElementById("waitingTickerTrack");
-  const staffNavLink = document.getElementById("staffNavLink");
-  const adminNavLink = document.getElementById("adminNavLink");
-  const loginNavLink = document.getElementById("loginNavLink");
 
-  if (typeof QueueAuth !== "undefined" && QueueAuth.isAuthenticated()) {
-    staffNavLink.classList.remove("hidden");
-    adminNavLink.classList.remove("hidden");
-    loginNavLink.classList.add("hidden");
-  }
-
-  let soundEnabled = false;
-  let audioCtx = null;
-  let speechTimer = null;
   let hasBaseline = false;
   let previousServingByCounter = {};
   const justCalledCounters = new Map();
-
-  function getOrCreateAudioContext() {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return null;
-    if (!audioCtx) {
-      audioCtx = new AudioCtx();
-    }
-    if (audioCtx.state === "suspended") {
-      audioCtx.resume().catch(() => {});
-    }
-    return audioCtx;
-  }
-
-  function playChime() {
-    if (!soundEnabled) return;
-    try {
-      const ctx = getOrCreateAudioContext();
-      if (!ctx) return;
-      const now = ctx.currentTime;
-
-      [523.25, 659.25].forEach((freq, i) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(freq, now + i * 0.14);
-        gain.gain.setValueAtTime(0.11, now + i * 0.14);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.14 + 0.35);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(now + i * 0.14);
-        osc.stop(now + i * 0.14 + 0.35);
-      });
-    } catch {
-      // Ignore audio restrictions
-    }
-  }
-
-  function speakText(message) {
-    if (!soundEnabled || !("speechSynthesis" in window)) return;
-    try {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(message);
-      utterance.lang = "en-US";
-      utterance.rate = 0.95;
-      utterance.pitch = 1;
-      window.speechSynthesis.speak(utterance);
-    } catch {
-      // Ignore speech synthesis errors
-    }
-  }
-
-  function announceToken(token) {
-    if (!soundEnabled || !token) return;
-
-    if (speechTimer) {
-      clearTimeout(speechTimer);
-      speechTimer = null;
-    }
-    if ("speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
-
-    playChime();
-
-    const customerName = (token.customerName || "").trim();
-    const counterName = token.counter || "the counter";
-    const announcement = customerName
-      ? `Token ${token.id}, ${customerName}, please proceed to ${counterName}.`
-      : `Token ${token.id}, please proceed to ${counterName}.`;
-
-    speechTimer = setTimeout(() => {
-      speakText(announcement);
-      speechTimer = null;
-    }, 450);
-  }
 
   function markCounterJustCalled(counterId) {
     if (justCalledCounters.has(counterId)) {
@@ -166,22 +78,14 @@
         previousServingByCounter = currentServingByCounter;
         hasBaseline = true;
       } else if (detectChanges) {
-        const newlyCalled = [];
         servingTokens.forEach((t) => {
           if (!t.counter) return;
           const sig = `${t.id}:${t.calledAt || ""}`;
           if (previousServingByCounter[t.counter] !== sig) {
-            newlyCalled.push(t);
             markCounterJustCalled(t.counter);
           }
         });
         previousServingByCounter = currentServingByCounter;
-
-        if (newlyCalled.length > 0) {
-          // Announce the most recently called token
-          newlyCalled.sort((a, b) => (b.calledAt || 0) - (a.calledAt || 0));
-          announceToken(newlyCalled[0]);
-        }
       }
     }
 
@@ -241,42 +145,9 @@
     }
   }
 
-  function updateSoundButtonUI() {
-    if (soundEnabled) {
-      soundToggleBtn.textContent = "Sound Enabled";
-      soundToggleBtn.style.borderColor = "var(--tv-accent)";
-      soundToggleBtn.style.color = "var(--tv-accent)";
-    } else {
-      soundToggleBtn.textContent = "Enable Sound";
-      soundToggleBtn.style.borderColor = "#223554";
-      soundToggleBtn.style.color = "#e2e8f0";
-    }
-  }
-
-  soundToggleBtn.addEventListener("click", () => {
-    soundEnabled = !soundEnabled;
-    updateSoundButtonUI();
-
-    if (soundEnabled) {
-      // Unlock both AudioContext and speechSynthesis synchronously inside the user gesture
-      getOrCreateAudioContext();
-      playChime();
-      speakText("Voice announcements enabled.");
-    } else {
-      if (speechTimer) {
-        clearTimeout(speechTimer);
-        speechTimer = null;
-      }
-      if ("speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-      }
-    }
-  });
-
   QueueStore.onStoreChange(() => renderBoard(true));
 
   updateClock();
   setInterval(updateClock, 1000);
-  updateSoundButtonUI();
   renderBoard(false);
 })();

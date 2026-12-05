@@ -719,6 +719,78 @@ body.display-mode .nav-action-btn:hover {
   word-break: break-all;
 }
 
+/* "You're Up Next" Pulsing Alert Banner */
+@keyframes upNextPulseAmber {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(217, 119, 6, 0.35); }
+  50% { box-shadow: 0 0 0 6px rgba(217, 119, 6, 0); }
+}
+
+@keyframes upNextPulseGreen {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(15, 118, 110, 0.38); }
+  50% { box-shadow: 0 0 0 6px rgba(15, 118, 110, 0); }
+}
+
+.up-next-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.72rem 0.9rem;
+  border-radius: var(--radius-md);
+  font-size: 0.86rem;
+  font-weight: 600;
+  margin-bottom: 0.85rem;
+  border: 1px solid transparent;
+}
+
+.up-next-banner.is-soon {
+  background: var(--status-wait-bg);
+  color: var(--status-wait-text);
+  border-color: var(--status-wait-border);
+  animation: upNextPulseAmber 1.8s ease-in-out infinite;
+}
+
+.up-next-banner.is-next {
+  background: var(--status-done-bg);
+  color: var(--status-done-text);
+  border-color: var(--status-done-border);
+  animation: upNextPulseGreen 1.5s ease-in-out infinite;
+}
+
+.pulse-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: currentColor;
+}
+
+/* Staff Desk 30s No-Show Grace Timer */
+.grace-timer-bar {
+  margin-top: 0.85rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-inset);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.84rem;
+}
+
+.grace-timer-bar.is-expired {
+  background: var(--status-skip-bg);
+  border-color: var(--status-skip-border);
+  color: var(--status-skip-text);
+}
+
+.grace-timer-count {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Badges */
 .badge {
   display: inline-flex;

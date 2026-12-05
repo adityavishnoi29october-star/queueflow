@@ -435,38 +435,107 @@ const QueueStore = (() => {
       .sort((a, b) => (b.calledAt || b.createdAt || 0) - (a.calledAt || a.createdAt || 0));
   }
 
-  function estimateWaitForToken(token) {
-    if (!token) return { position: 0, estimatedMinutes: 0, aheadCount: 0, totalWaiting: 0 };
-    if (token.status === "serving") return { position: 0, estimatedMinutes: 0, aheadCount: 0, totalWaiting: 0 };
-    if (token.status !== "waiting") return { position: null, estimatedMinutes: 0, aheadCount: 0, totalWaiting: 0 };
+  function getActualAvgServiceMinutes(serviceId = null) {
+    const completed = cachedState.tokens.filter(
+      (t) =>
+        t.status === "completed" &&
+        typeof t.calledAt === "number" &&
+        typeof t.completedAt === "number" &&
+        t.completedAt >= t.calledAt &&
+        (!serviceId || t.serviceId === serviceId)
+    );
 
-    const waitingSameService = getWaitingQueue(token.serviceId);
-    const idx = waitingSameService.findIndex((t) => t.id === token.id);
-    const aheadCount = idx >= 0 ? idx : 0;
+    if (completed.length === 0) {
+      if (serviceId) {
+        return getActualAvgServiceMinutes(null);
+      }
+      return 3;
+    }
+
+    const totalMins = completed.reduce(
+      (sum, t) => sum + Math.max(1, (t.completedAt - t.calledAt) / 60000),
+      0
+    );
+    return Math.max(1, Math.round(totalMins / completed.length));
+  }
+
+  function estimateWaitForToken(token) {
+    if (!token) return { position: 0, estimatedMinutes: 0, aheadCount: 0, totalWaiting: 0, isAtEnd: true };
+    if (token.status === "serving") return { position: 0, estimatedMinutes: 0, aheadCount: 0, totalWaiting: 0, isAtEnd: true };
+    if (token.status !== "waiting") return { position: null, estimatedMinutes: 0, aheadCount: 0, totalWaiting: 0, isAtEnd: true };
+
+    const allWaiting = getWaitingQueue("all");
+    const overallIdx = allWaiting.findIndex((t) => t.id === token.id);
+    const aheadCount = overallIdx >= 0 ? overallIdx : 0;
 
     const service = getServiceById(token.serviceId);
+    const dynamicAvg = getActualAvgServiceMinutes(token.serviceId);
+    const sharedServiceIds = SERVICES
+      .filter((s) => s.counters.some((c) => service.counters.includes(c)))
+      .map((s) => s.id);
+    const aheadSharingCounter = allWaiting
+      .slice(0, aheadCount)
+      .filter((t) => sharedServiceIds.includes(t.serviceId)).length;
+    const extraGeneralAhead = Math.max(0, aheadCount - aheadSharingCounter);
+
     const activeCounters = Math.max(1, service.counters.length);
     const estimatedMinutes = Math.max(
       2,
-      Math.round(((aheadCount + 1) * service.avgMinutes) / activeCounters)
+      Math.round(((aheadSharingCounter + 1) * dynamicAvg) / activeCounters + extraGeneralAhead * 2)
     );
 
     return {
       position: aheadCount + 1,
       aheadCount,
       estimatedMinutes,
-      totalWaiting: waitingSameService.length
+      totalWaiting: allWaiting.length,
+      isAtEnd: overallIdx === -1 || overallIdx >= allWaiting.length - 1
     };
   }
 
   function estimateWaitForService(serviceId) {
     const service = getServiceById(serviceId);
     const waiting = getWaitingQueue(serviceId);
+    const dynamicAvg = getActualAvgServiceMinutes(serviceId);
     const activeCounters = Math.max(1, service.counters.length);
-    const estMins = Math.round(((waiting.length + 1) * service.avgMinutes) / activeCounters);
+    const estMins = Math.round(((waiting.length + 1) * dynamicAvg) / activeCounters);
     return {
       waitingCount: waiting.length,
-      estimatedMinutes: Math.max(service.avgMinutes, estMins)
+      estimatedMinutes: Math.max(dynamicAvg, estMins)
+    };
+  }
+
+  function getQueueLoad() {
+    const waitingCount = getWaitingQueue("all").length;
+    const estimates = SERVICES.map((s) => estimateWaitForService(s.id).estimatedMinutes);
+    const nextWaitMinutes = estimates.length ? Math.min(...estimates) : getActualAvgServiceMinutes(null);
+
+    if (waitingCount === 0 || nextWaitMinutes < 5) {
+      return {
+        level: "light",
+        label: "Light",
+        detail: waitingCount === 0 ? "Light • No wait" : "Light • < 5 min wait",
+        nextWaitMinutes,
+        waitingCount
+      };
+    }
+
+    if (waitingCount <= 6 && nextWaitMinutes <= 12) {
+      return {
+        level: "moderate",
+        label: "Moderate",
+        detail: `Moderate • ~${nextWaitMinutes} min wait`,
+        nextWaitMinutes,
+        waitingCount
+      };
+    }
+
+    return {
+      level: "busy",
+      label: "Busy",
+      detail: `Busy • ~${nextWaitMinutes} min wait`,
+      nextWaitMinutes,
+      waitingCount
     };
   }
 
@@ -722,13 +791,13 @@ const QueueStore = (() => {
         )
       : 0;
 
-    const doneTokens = tokens.filter((t) => t.completedAt && t.calledAt);
-    const avgServiceMinutes = doneTokens.length
-      ? Math.round(
-          doneTokens.reduce((sum, t) => sum + Math.max(1, (t.completedAt - t.calledAt) / 60000), 0) /
-            doneTokens.length
-        )
-      : 0;
+    const avgServiceMinutes = getActualAvgServiceMinutes(null);
+    const todayStr = new Date().toDateString();
+    const servedToday = tokens.filter((t) => {
+      if (t.status !== "completed") return false;
+      const ts = t.completedAt || t.createdAt;
+      return ts ? new Date(ts).toDateString() === todayStr : true;
+    }).length;
 
     const serviceBreakdown = SERVICES.map((svc) => {
       const svcTokens = tokens.filter((t) => t.serviceId === svc.id);
@@ -758,6 +827,7 @@ const QueueStore = (() => {
       waiting,
       serving,
       completed,
+      servedToday,
       skipped,
       avgWaitMinutes,
       avgServiceMinutes,
@@ -822,6 +892,8 @@ const QueueStore = (() => {
     getSkippedTokens,
     estimateWaitForToken,
     estimateWaitForService,
+    getActualAvgServiceMinutes,
+    getQueueLoad,
     createToken,
     callNextToken,
     completeToken,

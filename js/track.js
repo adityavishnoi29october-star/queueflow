@@ -9,17 +9,30 @@
   const currentlyServingList = document.getElementById("currentlyServingList");
   const upNextList = document.getElementById("upNextList");
   const waitingCountBadge = document.getElementById("waitingCountBadge");
-  const staffNavLink = document.getElementById("staffNavLink");
-  const adminNavLink = document.getElementById("adminNavLink");
-  const loginNavLink = document.getElementById("loginNavLink");
-
-  if (typeof QueueAuth !== "undefined" && QueueAuth.isAuthenticated()) {
-    staffNavLink.classList.remove("hidden");
-    adminNavLink.classList.remove("hidden");
-    loginNavLink.classList.add("hidden");
-  }
 
   let activeTokenId = null;
+  let notifiedTrackTurnKey = null;
+
+  function maybeNotifyUpNext(token, waitInfo) {
+    if (!token || token.status !== "waiting" || !waitInfo || waitInfo.position > 2 || waitInfo.position < 1) {
+      if (token && waitInfo && waitInfo.position > 2) {
+        notifiedTrackTurnKey = null;
+      }
+      return;
+    }
+    const turnKey = `${token.id}:${token.queueOrder || token.createdAt || "w"}`;
+    if (notifiedTrackTurnKey === turnKey) return;
+    notifiedTrackTurnKey = turnKey;
+    if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+      try {
+        new Notification("QueueFlow — You're Up Next!", {
+          body: `Token ${token.id} is #${waitInfo.position} in line. Please head toward your counter.`
+        });
+      } catch {
+        // Ignore notification errors
+      }
+    }
+  }
 
   function getStatusBadge(status, isPriority) {
     const map = {
@@ -142,8 +155,26 @@
         ? "Now"
         : "0 min";
 
+    const upNextPulseHtml =
+      token.status === "waiting" && waitInfo.position >= 1 && waitInfo.position <= 2
+        ? `
+          <div class="up-next-banner ${waitInfo.position === 1 ? "is-next" : "is-soon"}" role="status" aria-live="polite">
+            <span class="pulse-dot" aria-hidden="true"></span>
+            <span>
+              ${
+                waitInfo.position === 1
+                  ? "You're next! (#1 in line) — Please head toward your counter."
+                  : "Almost your turn! (#2 in line) — Please get ready near the counter."
+              }
+            </span>
+          </div>
+        `
+        : "";
+
+    maybeNotifyUpNext(token, waitInfo);
+
     trackResult.innerHTML = `
-      ${alertBanner}
+      ${upNextPulseHtml || alertBanner}
 
       <div class="ticket-slip">
         <div class="ticket-slip-head">
@@ -196,9 +227,41 @@
               <span class="kv-value tabular">${QueueStore.formatTime(token.createdAt)}</span>
             </div>
           </div>
+
+          ${
+            token.status === "waiting"
+              ? `
+                <div class="mt-3" style="border-top: 1px solid var(--border); padding-top: 1rem;">
+                  <button
+                    type="button"
+                    id="trackSwapDownBtn"
+                    class="btn btn-warning-outline btn-block"
+                    ${waitInfo.isAtEnd ? "disabled" : ""}
+                  >
+                    ${waitInfo.isAtEnd ? "Already at End of Queue" : "Running Late (Move Down 2 Spots)"}
+                  </button>
+                </div>
+              `
+              : ""
+          }
         </div>
       </div>
     `;
+
+    const trackSwapDownBtn = document.getElementById("trackSwapDownBtn");
+    if (trackSwapDownBtn) {
+      trackSwapDownBtn.addEventListener("click", async () => {
+        trackSwapDownBtn.disabled = true;
+        trackSwapDownBtn.textContent = "Updating Position...";
+        try {
+          await QueueStore.swapDownTwo(token.id);
+          renderTrackedToken();
+          renderSidePanels();
+        } catch {
+          renderTrackedToken();
+        }
+      });
+    }
   }
 
   function renderSidePanels() {

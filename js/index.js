@@ -23,76 +23,54 @@
   const ticketEstWait = document.getElementById("ticketEstWait");
   const ticketCounters = document.getElementById("ticketCounters");
   const ticketActions = document.getElementById("ticketActions");
+  const upNextBanner = document.getElementById("upNextBanner");
   const qrCodeContainer = document.getElementById("qrCodeContainer");
   const qrUrlText = document.getElementById("qrUrlText");
   const trackTokenLink = document.getElementById("trackTokenLink");
+  const swapDownUserBtn = document.getElementById("swapDownUserBtn");
+  const userSwapFeedback = document.getElementById("userSwapFeedback");
   const liveServingSnapshot = document.getElementById("liveServingSnapshot");
-
-  // Auth & Login Modal Elements
-  const staffNavLink = document.getElementById("staffNavLink");
-  const adminNavLink = document.getElementById("adminNavLink");
-  const openLoginBtn = document.getElementById("openLoginBtn");
-  const logoutNavBtn = document.getElementById("logoutNavBtn");
   const heroGetTokenBtn = document.getElementById("heroGetTokenBtn");
-  const loginModal = document.getElementById("loginModal");
-  const closeLoginModalBtn = document.getElementById("closeLoginModalBtn");
-  const cancelLoginBtn = document.getElementById("cancelLoginBtn");
-  const loginForm = document.getElementById("loginForm");
-  const loginUsernameInput = document.getElementById("loginUsername");
-  const loginPinInput = document.getElementById("loginPin");
-  const loginDestinationSelect = document.getElementById("loginDestination");
-  const loginError = document.getElementById("loginError");
-
-  function syncAuthNavbar() {
-    const authed = typeof QueueAuth !== "undefined" && QueueAuth.isAuthenticated();
-    staffNavLink.classList.toggle("hidden", !authed);
-    adminNavLink.classList.toggle("hidden", !authed);
-    openLoginBtn.classList.toggle("hidden", authed);
-    logoutNavBtn.classList.toggle("hidden", !authed);
-  }
-
-  function openLoginModal() {
-    loginError.classList.add("hidden");
-    loginModal.classList.remove("hidden");
-    loginUsernameInput.focus();
-  }
-
-  function closeLoginModal() {
-    loginModal.classList.add("hidden");
-    loginError.classList.add("hidden");
-  }
-
-  openLoginBtn.addEventListener("click", openLoginModal);
-  closeLoginModalBtn.addEventListener("click", closeLoginModal);
-  cancelLoginBtn.addEventListener("click", closeLoginModal);
-  loginModal.addEventListener("click", (e) => {
-    if (e.target === loginModal) closeLoginModal();
-  });
-
-  logoutNavBtn.addEventListener("click", () => {
-    QueueAuth.logout("index.html");
-  });
 
   heroGetTokenBtn.addEventListener("click", () => {
     setTimeout(() => customerNameInput.focus(), 100);
-  });
-
-  loginForm.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const res = QueueAuth.login(loginUsernameInput.value, loginPinInput.value);
-    if (!res.ok) {
-      loginError.textContent = res.error;
-      loginError.classList.remove("hidden");
-      return;
-    }
-    const target = loginDestinationSelect.value || "staff.html";
-    window.location.href = target;
   });
 
   let selectedServiceId = QueueStore.getServices()[0].id;
   let visitType = "Walk-in";
   let lastCreatedToken = null;
   let lastRenderedQrTokenId = null;
+  let userClearedPreview = false;
+  let notifiedUpNextKey = null;
+
+  function requestNotificationPermissionSafe() {
+    if (typeof Notification !== "undefined" && Notification.permission === "default") {
+      Notification.requestPermission().catch(() => {});
+    }
+  }
+
+  function maybeNotifyUpNext(token, waitInfo) {
+    if (!token || token.status !== "waiting" || !waitInfo || waitInfo.position > 2 || waitInfo.position < 1) {
+      if (token && waitInfo && waitInfo.position > 2) {
+        notifiedUpNextKey = null;
+      }
+      return;
+    }
+
+    const turnKey = `${token.id}:${token.queueOrder || token.createdAt || "w"}`;
+    if (notifiedUpNextKey === turnKey) return;
+    notifiedUpNextKey = turnKey;
+
+    if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+      try {
+        new Notification("QueueFlow — You're Up Next!", {
+          body: `Token ${token.id} is #${waitInfo.position} in line. Please head toward your counter.`
+        });
+      } catch {
+        // Ignore notification errors in restricted contexts
+      }
+    }
+  }
 
   function renderQrCode(tokenId) {
     if (!tokenId) {
@@ -158,6 +136,8 @@
       btn.addEventListener("click", () => {
         selectedServiceId = btn.dataset.serviceId;
         lastCreatedToken = null;
+        userClearedPreview = true;
+        userSwapFeedback.classList.add("hidden");
         renderServices();
         updateTicketPreview();
       });
@@ -169,8 +149,21 @@
       const svc = QueueStore.getServiceById(lastCreatedToken.serviceId);
       const waitInfo = QueueStore.estimateWaitForToken(lastCreatedToken);
       ticketStatusLabel.textContent = "Issued Ticket";
-      ticketHeaderBadge.textContent = lastCreatedToken.isPriority ? "Confirmed • Priority" : "Confirmed";
-      ticketHeaderBadge.className = "badge badge-completed";
+
+      if (lastCreatedToken.status === "serving") {
+        ticketHeaderBadge.textContent = `Now Serving • ${lastCreatedToken.counter}`;
+        ticketHeaderBadge.className = "badge badge-serving";
+      } else if (lastCreatedToken.status === "completed") {
+        ticketHeaderBadge.textContent = "Completed";
+        ticketHeaderBadge.className = "badge badge-completed";
+      } else if (lastCreatedToken.status === "skipped") {
+        ticketHeaderBadge.textContent = "Skipped";
+        ticketHeaderBadge.className = "badge badge-skipped";
+      } else {
+        ticketHeaderBadge.textContent = lastCreatedToken.isPriority ? "Waiting • Priority" : "Waiting in Queue";
+        ticketHeaderBadge.className = "badge badge-waiting";
+      }
+
       ticketNumberDisplay.textContent = lastCreatedToken.id;
       ticketMessage.textContent = `Issued to ${lastCreatedToken.customerName} at ${QueueStore.formatTime(lastCreatedToken.createdAt)}. Please watch the lobby display or track online.`;
       ticketServiceName.textContent = svc.name;
@@ -182,10 +175,46 @@
           ? `~${waitInfo.estimatedMinutes} min (#${waitInfo.position} in line)`
           : lastCreatedToken.status === "serving"
           ? `Serving at ${lastCreatedToken.counter}`
-          : lastCreatedToken.status;
+          : lastCreatedToken.status === "completed"
+          ? "Completed"
+          : "Skipped";
       ticketCounters.textContent = svc.counters.join(", ");
       ticketActions.classList.remove("hidden");
       trackTokenLink.href = `track.html?token=${encodeURIComponent(lastCreatedToken.id)}`;
+
+      // Show "You're Up Next" pulsing alert banner when 1-2 spots away
+      if (lastCreatedToken.status === "waiting" && waitInfo.position >= 1 && waitInfo.position <= 2) {
+        upNextBanner.className = `up-next-banner ${waitInfo.position === 1 ? "is-next" : "is-soon"}`;
+        upNextBanner.innerHTML = `
+          <span class="pulse-dot" aria-hidden="true"></span>
+          <span>
+            ${
+              waitInfo.position === 1
+                ? "You're next! (#1 in line) — Please head toward your counter."
+                : "Almost your turn! (#2 in line) — Please get ready near the counter."
+            }
+          </span>
+        `;
+        maybeNotifyUpNext(lastCreatedToken, waitInfo);
+      } else {
+        upNextBanner.className = "up-next-banner hidden";
+        upNextBanner.innerHTML = "";
+      }
+
+      // Show "Running Late (Move Down 2 Spots)" only while waiting
+      if (lastCreatedToken.status === "waiting") {
+        swapDownUserBtn.classList.remove("hidden");
+        if (waitInfo.isAtEnd) {
+          swapDownUserBtn.disabled = true;
+          swapDownUserBtn.textContent = "Already at End of Queue";
+        } else {
+          swapDownUserBtn.disabled = false;
+          swapDownUserBtn.textContent = "Running Late (Move Down 2 Spots)";
+        }
+      } else {
+        swapDownUserBtn.classList.add("hidden");
+      }
+
       renderQrCode(lastCreatedToken.id);
       return;
     }
@@ -203,6 +232,10 @@
     ticketEstWait.textContent = `~${est.estimatedMinutes} min (${est.waitingCount} ahead)`;
     ticketCounters.textContent = svc.counters.join(", ");
     ticketActions.classList.add("hidden");
+    upNextBanner.className = "up-next-banner hidden";
+    upNextBanner.innerHTML = "";
+    swapDownUserBtn.classList.add("hidden");
+    userSwapFeedback.classList.add("hidden");
     renderQrCode(null);
   }
 
@@ -237,12 +270,14 @@
       visitTypeButtons.forEach((b) => b.classList.toggle("active", b === btn));
       appointmentSlotGroup.classList.toggle("hidden", visitType !== "Appointment");
       lastCreatedToken = null;
+      userClearedPreview = true;
       updateTicketPreview();
     });
   });
 
   appointmentSlotSelect.addEventListener("change", () => {
     lastCreatedToken = null;
+    userClearedPreview = true;
     updateTicketPreview();
   });
 
@@ -251,8 +286,10 @@
     const name = customerNameInput.value.trim();
     if (!name) return;
 
+    requestNotificationPermissionSafe();
     generateBtn.disabled = true;
     generateBtn.textContent = "Generating Token...";
+    userSwapFeedback.classList.add("hidden");
 
     try {
       const newToken = await QueueStore.createToken({
@@ -265,6 +302,7 @@
       });
 
       lastCreatedToken = newToken;
+      userClearedPreview = false;
       customerNameInput.value = "";
       customerPhoneInput.value = "";
       priorityCheck.checked = false;
@@ -280,8 +318,39 @@
     }
   });
 
+  swapDownUserBtn.addEventListener("click", async () => {
+    if (!lastCreatedToken || lastCreatedToken.status !== "waiting") return;
+    swapDownUserBtn.disabled = true;
+    swapDownUserBtn.textContent = "Updating Position...";
+    userSwapFeedback.classList.add("hidden");
+
+    try {
+      await QueueStore.swapDownTwo(lastCreatedToken.id);
+      lastCreatedToken = QueueStore.getTokenById(lastCreatedToken.id);
+      const updatedWait = QueueStore.estimateWaitForToken(lastCreatedToken);
+      userSwapFeedback.className = "alert alert-success";
+      userSwapFeedback.textContent = `Moved down 2 spots. Updated position: #${updatedWait.position} (~${updatedWait.estimatedMinutes} min wait).`;
+      userSwapFeedback.classList.remove("hidden");
+      setTimeout(() => userSwapFeedback.classList.add("hidden"), 4500);
+      renderServices();
+      updateTicketPreview();
+    } catch (err) {
+      userSwapFeedback.className = "alert alert-warning";
+      userSwapFeedback.textContent = `Unable to update position: ${err.message || "Please try again."}`;
+      userSwapFeedback.classList.remove("hidden");
+      updateTicketPreview();
+    }
+  });
+
   function refreshAll() {
-    if (lastCreatedToken) {
+    if (!lastCreatedToken && !userClearedPreview && QueueStore.isSynced()) {
+      const rememberedId = QueueStore.getLastGeneratedTokenId();
+      const remembered = rememberedId ? QueueStore.getTokenById(rememberedId) : null;
+      if (remembered && (remembered.status === "waiting" || remembered.status === "serving")) {
+        lastCreatedToken = remembered;
+        requestNotificationPermissionSafe();
+      }
+    } else if (lastCreatedToken) {
       lastCreatedToken = QueueStore.getTokenById(lastCreatedToken.id);
     }
     renderServices();
@@ -291,9 +360,5 @@
 
   QueueStore.onStoreChange(refreshAll);
 
-  syncAuthNavbar();
-  if (new URLSearchParams(window.location.search).get("login") === "1" && !QueueAuth.isAuthenticated()) {
-    openLoginModal();
-  }
   refreshAll();
 })();

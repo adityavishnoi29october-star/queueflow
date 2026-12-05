@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QueueFlow — Smart Queue &amp; Token Management</title>
+
+  <!-- Tailwind CSS CDN (no build step) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            canvas: "#f7f6f2",
+            navy: {
+              DEFAULT: "#0f1e36",
+              hover: "#192f52"
+            },
+            teal: {
+              civic: "#0f766e",
+              hover: "#115e59"
+            }
+          },
+          fontFamily: {
+            sans: ["Inter", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "Roboto", "sans-serif"],
+            mono: ["SF Mono", "ui-monospace", "SFMono-Regular", "Menlo", "Monaco", "Consolas", "monospace"]
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- React 18, Babel Standalone (JSX), and Lucide Icons CDN -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.453.0/dist/umd/lucide.min.js"></script>
+
+  <!-- Firebase Compat SDK & Shared QueueFlow Store -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+  <script src="js/firebase-config.js"></script>
+  <script src="js/store.js"></script>
+</head>
+<body class="bg-canvas text-[#0f1e36] antialiased min-h-screen flex flex-col">
+  <div id="root" class="flex-1 flex flex-col"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo } = React;
+
+    /**
+     * Lightweight Lucide Icon wrapper for React UMD without a bundler.
+     */
+    function Icon({ name, className = "w-5 h-5" }) {
+      const registry = typeof lucide !== "undefined" ? (lucide.icons || lucide) : null;
+      const kebab = name.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
+      const iconDef = registry ? (registry[name] || registry[kebab] || (typeof lucide !== "undefined" ? lucide[name] : null)) : null;
+      if (!Array.isArray(iconDef)) return null;
+
+      const children = iconDef[0] === "svg" && Array.isArray(iconDef[2]) ? iconDef[2] : iconDef;
+
+      return (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={className}
+          aria-hidden="true"
+        >
+          {children.map(([tag, attrs], index) =>
+            React.createElement(tag, { ...attrs, key: index })
+          )}
+        </svg>
+      );
+    }
+
+    function QueueFlowLanding() {
+      const [synced, setSynced] = useState(QueueStore.isSynced());
+      const [connected, setConnected] = useState(false);
+      const [lastUpdated, setLastUpdated] = useState(() => new Date());
+      const [servingTokens, setServingTokens] = useState(() => QueueStore.getServingTokens());
+      const [waitingTokens, setWaitingTokens] = useState(() => QueueStore.getWaitingQueue("all"));
+      const [analytics, setAnalytics] = useState(() => QueueStore.getAnalytics());
+      const [queueLoad, setQueueLoad] = useState(() => QueueStore.getQueueLoad());
+
+      useEffect(() => {
+        const refreshFromStore = () => {
+          setSynced(QueueStore.isSynced());
+          setServingTokens(QueueStore.getServingTokens());
+          setWaitingTokens(QueueStore.getWaitingQueue("all"));
+          setAnalytics(QueueStore.getAnalytics());
+          setQueueLoad(QueueStore.getQueueLoad());
+          setLastUpdated(new Date());
+        };
+
+        const unsubStore = QueueStore.onStoreChange(refreshFromStore);
+        const unsubConn = QueueStore.onConnectionChange((isConn) => setConnected(isConn));
+        refreshFromStore();
+
+        return () => {
+          unsubStore();
+          unsubConn();
+        };
+      }, []);
+
+      const services = useMemo(() => QueueStore.getServices(), []);
+      const counters = useMemo(() => QueueStore.getCounters(), []);
+
+      // Shortest estimated wait across services for the next available slot
+      const serviceEstimates = useMemo(() => {
+        return services.map((svc) => ({
+          ...svc,
+          ...QueueStore.estimateWaitForService(svc.id)
+        }));
+      }, [services, waitingTokens]);
+
+      const nextSlotEstimate = useMemo(() => {
+        if (serviceEstimates.length === 0) return 5;
+        return Math.min(...serviceEstimates.map((s) => s.estimatedMinutes));
+      }, [serviceEstimates]);
+
+      const scrollToLiveStatus = () => {
+        const el = document.getElementById("live-status");
+        if (el) el.scrollIntoView({ behavior: "smooth" });
+      };
+
+      return (
+        <div className="min-h-screen flex flex-col">
+          {/* Top Institutional Header */}
+          <header className="bg-white border-t-[3px] border-t-navy border-b border-[#e3e0d8] sticky top-0 z-30">
+            <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+              <a href="landing.html" className="flex items-center gap-3">
+                <span className="w-8 h-8 rounded bg-navy text-white flex items-center justify-center shrink-0">
+                  <Icon name="Landmark" className="w-4 h-4" />
+                </span>
+                <span>
+                  <span className="block text-base font-bold tracking-tight text-navy leading-tight">
+                    QueueFlow
+                  </span>
+                  <span className="block text-[11px] font-medium text-[#667085] leading-tight">
+                    Banking &amp; Civic Queue Platform
+                  </span>
+                </span>
+              </a>
+
+              <nav className="flex items-center gap-2 sm:gap-3">
+                <a
+                  href="index.html"
+                  className="hidden sm:inline-flex items-center px-3 py-1.5 text-sm font-medium text-[#3f4b5e] hover:text-navy rounded hover:bg-[#faf9f6]"
+                >
+                  Check-In Portal
+                </a>
+                <a
+                  href="display.html"
+                  className="hidden sm:inline-flex items-center px-3 py-1.5 text-sm font-medium text-[#3f4b5e] hover:text-navy rounded hover:bg-[#faf9f6]"
+                >
+                  Lobby Display
+                </a>
+                <button
+                  type="button"
+                  onClick={scrollToLiveStatus}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded bg-[#f0fdfa] text-teal-civic border border-[#99f6e4] hover:bg-[#ccfbf1] transition-colors"
+                >
+                  <span className="relative flex h-2 w-2">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-600"></span>
+                  </span>
+                  Live Status
+                </button>
+              </nav>
+            </div>
+          </header>
+
+          {/* Hero Section + 2 Centered Public Action Cards */}
+          <section className="bg-white border-b border-[#e3e0d8]">
+            <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12 sm:py-16">
+              <div className="max-w-2xl mx-auto text-center">
+                <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded bg-[#faf9f6] border border-[#e3e0d8] text-xs font-semibold uppercase tracking-wider text-teal-civic mb-4">
+                  <Icon name="ShieldCheck" className="w-3.5 h-3.5" />
+                  Smart Queue &amp; Token Management
+                </div>
+                <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-navy leading-tight">
+                  Faster branch visits with real-time digital tokens.
+                </h1>
+                <p className="mt-3 text-base sm:text-lg text-[#3f4b5e] leading-relaxed">
+                  Issue queue tickets in seconds, monitor live counter progress from anywhere, and track your turn in real time.
+                </p>
+              </div>
+
+              {/* Two Centered One-Click Public Action Cards */}
+              <div className="mt-9 max-w-3xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-6">
+                {/* 1. User Login */}
+                <a
+                  href="index.html"
+                  className="group text-left bg-[#faf9f6] hover:bg-white border border-[#e3e0d8] hover:border-navy rounded-lg p-6 transition-all shadow-sm flex flex-col justify-between"
+                >
+                  <div>
+                    <div className="w-10 h-10 rounded-md bg-navy text-white flex items-center justify-center mb-4">
+                      <Icon name="Ticket" className="w-5 h-5" />
+                    </div>
+                    <h2 className="text-lg font-bold text-navy group-hover:text-teal-civic transition-colors">
+                      User Login
+                    </h2>
+                    <p className="mt-1.5 text-sm text-[#3f4b5e] leading-relaxed">
+                      Check in for a branch service, generate your digital token, or get a QR tracking ticket.
+                    </p>
+                  </div>
+                  <div className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-navy">
+                    Open customer check-in
+                    <Icon name="ArrowRight" className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+                  </div>
+                </a>
+
+                {/* 2. Live Queue Status */}
+                <button
+                  type="button"
+                  onClick={scrollToLiveStatus}
+                  className="group text-left bg-navy hover:bg-navy-hover text-white border border-navy rounded-lg p-6 transition-all shadow-sm flex flex-col justify-between"
+                >
+                  <div>
+                    <div className="flex items-center justify-between mb-4">
+                      <span className="w-10 h-10 rounded-md bg-[#192f52] text-[#2dd4bf] flex items-center justify-center">
+                        <Icon name="Activity" className="w-5 h-5" />
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider bg-[#192f52] text-[#2dd4bf] border border-[#2a4573]">
+                        <span className="relative flex h-2 w-2">
+                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                          <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400"></span>
+                        </span>
+                        Live
+                      </span>
+                    </div>
+                    <h2 className="text-lg font-bold text-white">
+                      Live Queue Status
+                    </h2>
+                    <p className="mt-1.5 text-sm text-slate-300 leading-relaxed">
+                      View tokens currently serving at counters, upcoming line order, and real-time wait times.
+                    </p>
+                  </div>
+                  <div className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-[#2dd4bf]">
+                    View live dashboard
+                    <Icon name="ArrowDown" className="w-4 h-4 transition-transform group-hover:translate-y-0.5" />
+                  </div>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* Live Queue Status Dashboard Section */}
+          <main id="live-status" className="max-w-6xl w-full mx-auto px-4 sm:px-6 py-10 sm:py-12 flex-1">
+            {/* Live Header & Estimated Wait Time Banner */}
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 mb-6 border-b border-[#e3e0d8]">
+              <div>
+                <div className="flex flex-wrap items-center gap-2.5 mb-2">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-xs font-bold uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-200">
+                    <span className="relative flex h-2 w-2">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-500 opacity-75"></span>
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-600"></span>
+                    </span>
+                    LIVE
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-xs font-semibold border ${
+                      queueLoad.level === "light"
+                        ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                        : queueLoad.level === "moderate"
+                        ? "bg-amber-50 text-amber-800 border-amber-200"
+                        : "bg-rose-50 text-rose-800 border-rose-200"
+                    }`}
+                  >
+                    Queue Load: {queueLoad.detail}
+                  </span>
+                  <span className="text-xs font-medium text-[#667085] font-mono">
+                    {synced
+                      ? `Synced ${lastUpdated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`
+                      : "Connecting to Firebase..."}
+                    {connected ? " • Real-time" : ""}
+                  </span>
+                </div>
+                <h2 className="text-2xl font-bold tracking-tight text-navy">
+                  Live Queue Dashboard
+                </h2>
+                <p className="text-sm text-[#3f4b5e] mt-0.5">
+                  Auto-updates instantaneously whenever staff call, swap, or complete a token.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <a
+                  href="display.html"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-semibold rounded-md bg-white border border-[#ccc8bd] text-navy hover:bg-[#faf9f6]"
+                >
+                  <Icon name="Monitor" className="w-4 h-4" />
+                  Full Lobby Display
+                </a>
+                <a
+                  href="track.html"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-semibold rounded-md bg-navy text-white hover:bg-navy-hover"
+                >
+                  <Icon name="Search" className="w-4 h-4" />
+                  Track My Token
+                </a>
+              </div>
+            </div>
+
+            {/* Key Live Summary Strip */}
+            <div className="grid grid-cols-1 sm:grid-cols-4 bg-white border border-[#e3e0d8] rounded-lg shadow-sm overflow-hidden mb-6">
+              <div className="p-4 sm:p-5 border-b sm:border-b-0 sm:border-r border-[#e3e0d8]">
+                <div className="text-xs font-semibold uppercase tracking-wider text-[#667085]">
+                  Next Available Slot
+                </div>
+                <div className="mt-1.5 flex items-baseline gap-2">
+                  <span className="text-2xl font-bold text-teal-civic font-mono tabular-nums">
+                    ~{nextSlotEstimate} mins
+                  </span>
+                </div>
+                <div className="text-xs text-[#667085] mt-1">Fastest queue wait</div>
+              </div>
+
+              <div className="p-4 sm:p-5 border-b sm:border-b-0 sm:border-r border-[#e3e0d8]">
+                <div className="text-xs font-semibold uppercase tracking-wider text-[#667085]">
+                  Currently Serving
+                </div>
+                <div className="mt-1.5 text-2xl font-bold text-navy font-mono tabular-nums">
+                  {servingTokens.length}
+                </div>
+                <div className="text-xs text-[#667085] mt-1">
+                  Of {counters.length} active counters
+                </div>
+              </div>
+
+              <div className="p-4 sm:p-5 border-b sm:border-b-0 sm:border-r border-[#e3e0d8]">
+                <div className="text-xs font-semibold uppercase tracking-wider text-[#667085]">
+                  Waiting in Line
+                </div>
+                <div className="mt-1.5 text-2xl font-bold text-navy font-mono tabular-nums">
+                  {waitingTokens.length}
+                </div>
+                <div className="text-xs text-[#667085] mt-1">Across all 4 services</div>
+              </div>
+
+              <div className="p-4 sm:p-5">
+                <div className="text-xs font-semibold uppercase tracking-wider text-[#667085]">
+                  Avg Service Time
+                </div>
+                <div className="mt-1.5 text-2xl font-bold text-navy font-mono tabular-nums">
+                  ~{analytics.avgServiceMinutes} mins
+                </div>
+                <div className="text-xs text-[#667085] mt-1">
+                  {analytics.servedToday} served today
+                </div>
+              </div>
+            </div>
+
+            {/* Active Counters + Upcoming Queue */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-6">
+              {/* Currently Active / Serving Tokens */}
+              <div className="lg:col-span-7 bg-white border border-[#e3e0d8] rounded-lg shadow-sm overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-[#e3e0d8] flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Icon name="UserCheck" className="w-4 h-4 text-teal-civic" />
+                    <h3 className="text-sm font-bold text-navy uppercase tracking-wide">
+                      Currently Serving
+                    </h3>
+                  </div>
+                  <span className="text-xs font-semibold text-teal-civic bg-[#f0fdfa] border border-[#99f6e4] px-2 py-0.5 rounded">
+                    {servingTokens.length} active
+                  </span>
+                </div>
+
+                <div className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {counters.map((counter) => {
+                    const active = servingTokens.find((t) => t.counter === counter.id);
+                    const svc = active ? QueueStore.getServiceById(active.serviceId) : null;
+                    return (
+                      <div
+                        key={counter.id}
+                        className={`rounded-md p-4 border ${
+                          active
+                            ? "bg-[#faf9f6] border-[#99f6e4] border-l-4 border-l-teal-civic"
+                            : "bg-white border-[#e3e0d8]"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold uppercase tracking-wider text-[#667085]">
+                            {counter.label}
+                          </span>
+                          {active ? (
+                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
+                              Serving
+                            </span>
+                          ) : (
+                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-[#f1efe9] text-[#667085] border border-[#e3e0d8]">
+                              Available
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="mt-2 font-mono text-2xl font-bold text-navy tabular-nums">
+                          {active ? `Token #${active.id}` : "—"}
+                        </div>
+
+                        <div className="mt-1 text-xs text-[#3f4b5e]">
+                          {active ? (
+                            <>
+                              <span className="font-semibold">{svc.name}</span>
+                              {active.customerName ? ` • ${active.customerName}` : ""}
+                            </>
+                          ) : (
+                            counter.specialty
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Upcoming Tokens in Queue */}
+              <div className="lg:col-span-5 bg-white border border-[#e3e0d8] rounded-lg shadow-sm overflow-hidden flex flex-col">
+                <div className="px-5 py-3.5 border-b border-[#e3e0d8] flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Icon name="Users" className="w-4 h-4 text-navy" />
+                    <h3 className="text-sm font-bold text-navy uppercase tracking-wide">
+                      Upcoming in Queue
+                    </h3>
+                  </div>
+                  <span className="text-xs font-semibold text-[#3f4b5e] bg-[#f1efe9] border border-[#e3e0d8] px-2 py-0.5 rounded tabular-nums">
+                    {waitingTokens.length} waiting
+                  </span>
+                </div>
+
+                {waitingTokens.length === 0 ? (
+                  <div className="p-8 text-center text-sm text-[#667085]">
+                    No visitors currently waiting. Walk right up to an available counter.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto flex-1">
+                    <table className="w-full text-sm text-left border-collapse">
+                      <thead>
+                        <tr className="bg-[#faf9f6] border-b border-[#e3e0d8] text-[11px] uppercase tracking-wider text-[#667085]">
+                          <th className="py-2.5 px-4 font-semibold">Pos</th>
+                          <th className="py-2.5 px-4 font-semibold">Token</th>
+                          <th className="py-2.5 px-4 font-semibold">Service</th>
+                          <th className="py-2.5 px-4 font-semibold text-right">Est. Wait</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#e3e0d8]">
+                        {waitingTokens.slice(0, 6).map((token, idx) => {
+                          const svc = QueueStore.getServiceById(token.serviceId);
+                          const wait = QueueStore.estimateWaitForToken(token);
+                          return (
+                            <tr key={token.id} className="hover:bg-[#fcfbf9]">
+                              <td className="py-3 px-4 font-bold tabular-nums text-navy">
+                                {idx === 0 ? (
+                                  <span className="text-teal-civic">NEXT</span>
+                                ) : (
+                                  `#${idx + 1}`
+                                )}
+                              </td>
+                              <td className="py-3 px-4">
+                                <span className="font-mono font-bold text-xs px-2 py-0.5 rounded bg-[#f1efe9] border border-[#e3e0d8] text-navy">
+                                  #{token.id}
+                                </span>
+                                {token.isPriority && (
+                                  <span className="ml-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200">
+                                    Priority
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-3 px-4 text-[#3f4b5e]">{svc.name}</td>
+                              <td className="py-3 px-4 text-right font-mono text-xs font-semibold text-teal-civic tabular-nums">
+                                ~{wait.estimatedMinutes} mins
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Per-Service Dynamic Wait Time Estimates */}
+            <div className="bg-white border border-[#e3e0d8] rounded-lg shadow-sm overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-[#e3e0d8] flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Icon name="Clock" className="w-4 h-4 text-teal-civic" />
+                  <h3 className="text-sm font-bold text-navy uppercase tracking-wide">
+                    Estimated Wait Time by Service
+                  </h3>
+                </div>
+                <span className="text-xs text-[#667085]">Dynamically calculated from active desks</span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#e3e0d8]">
+                {serviceEstimates.map((svc) => (
+                  <div key={svc.id} className="p-5">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-[#f1efe9] border border-[#e3e0d8] text-navy">
+                        Series {svc.prefix}
+                      </span>
+                      <span className="text-xs text-[#667085] tabular-nums">
+                        {svc.waitingCount} in line
+                      </span>
+                    </div>
+                    <div className="mt-2.5 font-bold text-navy text-sm">{svc.name}</div>
+                    <div className="mt-1 text-xl font-bold text-teal-civic font-mono tabular-nums">
+                      ~{svc.estimatedMinutes} mins
+                    </div>
+                    <div className="mt-1 text-xs text-[#667085]">
+                      {svc.counters.join(", ")}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </main>
+
+          <footer className="bg-white border-t border-[#e3e0d8] py-4 px-4 text-center text-xs text-[#667085]">
+            QueueFlow &bull; Smart Queue &amp; Token Management System
+          </footer>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(<QueueFlowLanding />);
+  </script>
+</body>
+</html>

@@ -195,14 +195,13 @@
       .sort((a, b) => b.createdAt - a.createdAt);
 
     if (tokens.length === 0) {
-      allTokensBody.innerHTML = `<tr><td colspan="7" class="empty-state">No tokens match this filter.</td></tr>`;
+      allTokensBody.innerHTML = `<tr><td colspan="6" class="empty-state">No tokens match this filter.</td></tr>`;
       return;
     }
 
     allTokensBody.innerHTML = tokens
       .map((t) => {
         const svc = QueueStore.getServiceById(t.serviceId);
-        const canSwap = t.status === "serving" || t.status === "waiting";
         return `
           <tr>
             <td>
@@ -214,41 +213,10 @@
             <td>${statusBadge(t.status)}</td>
             <td>${t.counter ? QueueStore.escapeHtml(t.counter) : "—"}</td>
             <td class="tabular text-muted">${QueueStore.formatTime(t.createdAt)}</td>
-            <td style="text-align: right;">
-              ${
-                canSwap
-                  ? `<button type="button" class="btn btn-warning-outline btn-sm" data-admin-swap-id="${QueueStore.escapeHtml(t.id)}" data-admin-swap-counter="${QueueStore.escapeHtml(t.counter || "")}">Swap Down 2</button>`
-                  : `<span class="text-muted text-sm">—</span>`
-              }
-            </td>
           </tr>
         `;
       })
       .join("");
-
-    allTokensBody.querySelectorAll("[data-admin-swap-id]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const id = btn.dataset.adminSwapId;
-        const counter = btn.dataset.adminSwapCounter || null;
-        btn.disabled = true;
-        try {
-          const res = await QueueStore.swapDownTwo(id, counter);
-          adminAlert.className = "alert alert-info";
-          adminAlert.textContent =
-            res && res.promotedToken
-              ? `${id} moved down 2 places; ${res.promotedToken.id} promoted to ${counter}.`
-              : `${id} moved down 2 places in the waiting queue.`;
-          adminAlert.classList.remove("hidden");
-          setTimeout(() => adminAlert.classList.add("hidden"), 3500);
-          renderAll();
-        } catch (err) {
-          adminAlert.className = "alert alert-warning";
-          adminAlert.textContent = `Could not swap ${id}: ${err.message}`;
-          adminAlert.classList.remove("hidden");
-          btn.disabled = false;
-        }
-      });
-    });
   }
 
   function renderActivityFeed(analytics) {
@@ -309,7 +277,7 @@
 
   if (logoutNavBtn) {
     logoutNavBtn.addEventListener("click", () => {
-      QueueAuth.logout("index.html");
+      QueueAuth.logout("staff-login.html");
     });
   }
 

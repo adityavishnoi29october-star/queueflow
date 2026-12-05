@@ -57,7 +57,7 @@ const QueueAuth = (() => {
     return { ok: true, session };
   }
 
-  function logout(redirectUrl = "index.html") {
+  function logout(redirectUrl = "staff-login.html") {
     try {
       localStorage.removeItem(SESSION_KEY);
     } catch {
@@ -70,7 +70,7 @@ const QueueAuth = (() => {
 
   function requireAuth() {
     if (!isAuthenticated()) {
-      window.location.replace("index.html");
+      window.location.replace("staff-login.html");
       return false;
     }
     return true;

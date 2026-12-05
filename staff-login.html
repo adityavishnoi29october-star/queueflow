@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QueueFlow — Staff &amp; Admin Portal Login</title>
+  <link rel="stylesheet" href="css/styles.css" />
+  <script src="js/auth.js"></script>
+  <script>
+    if (QueueAuth.isAuthenticated()) {
+      window.location.replace("staff.html");
+    }
+  </script>
+</head>
+<body>
+  <header class="navbar">
+    <div class="navbar-inner">
+      <a href="landing.html" class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 21h18" />
+            <path d="M5 21V7l7-4 7 4v14" />
+            <path d="M9 21v-6h6v6" />
+          </svg>
+        </span>
+        <span>
+          <span class="brand-name">QueueFlow</span>
+          <span class="brand-sub">Staff &amp; Admin Operations Portal</span>
+        </span>
+      </a>
+      <span class="badge badge-neutral">Restricted Access</span>
+    </div>
+  </header>
+
+  <main class="container" style="display: flex; align-items: center; justify-content: center;">
+    <section class="panel" style="width: 100%; max-width: 440px;">
+      <div class="ticket-slip-head">
+        <div>
+          <div class="ticket-slip-kicker">Authorized Personnel</div>
+          <h1 style="font-size: 1.15rem; font-weight: 700; margin-top: 0.15rem;">Staff &amp; Admin Sign In</h1>
+        </div>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+          <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+        </svg>
+      </div>
+
+      <div class="panel-body">
+        <p class="text-sm text-muted mb-2">
+          Sign in to access the Counter Desk and Branch Analytics consoles.
+        </p>
+
+        <div id="loginError" class="alert alert-warning hidden"></div>
+
+        <form id="staffLoginForm">
+          <div class="form-group">
+            <label for="loginUsername" class="form-label">Username</label>
+            <input
+              type="text"
+              id="loginUsername"
+              class="form-control"
+              placeholder="admin or staff"
+              required
+              autocomplete="username"
+              autofocus
+            />
+          </div>
+
+          <div class="form-group">
+            <label for="loginPin" class="form-label">Access PIN</label>
+            <input
+              type="password"
+              id="loginPin"
+              class="form-control"
+              placeholder="1234"
+              required
+              autocomplete="current-password"
+            />
+          </div>
+
+          <div class="alert alert-info text-sm" style="margin-bottom: 1rem;">
+            Demo credentials: <code>admin</code> / <code>1234</code> or <code>staff</code> / <code>1234</code>
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-lg btn-block">
+            Sign In to Staff Desk &rarr;
+          </button>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    QueueFlow &bull; Staff &amp; Operations Portal
+  </footer>
+
+  <script src="js/staff-login.js"></script>
+</body>
+</html>

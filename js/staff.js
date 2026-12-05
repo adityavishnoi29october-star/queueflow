@@ -9,8 +9,9 @@
   const currentTokenPanel = document.getElementById("currentTokenPanel");
   const callNextBtn = document.getElementById("callNextBtn");
   const completeBtn = document.getElementById("completeBtn");
-  const swapDownBtn = document.getElementById("swapDownBtn");
+  const pushBackBtn = document.getElementById("pushBackBtn");
   const skipBtn = document.getElementById("skipBtn");
+  const soundToggleBtn = document.getElementById("soundToggleBtn");
   const logoutNavBtn = document.getElementById("logoutNavBtn");
   const waitingBadge = document.getElementById("waitingBadge");
   const waitingTableBody = document.getElementById("waitingTableBody");
@@ -22,9 +23,107 @@
   const opsWaitingCount = document.getElementById("opsWaitingCount");
   const opsServingCount = document.getElementById("opsServingCount");
   const opsCompletedCount = document.getElementById("opsCompletedCount");
+  const opsAvgServiceSub = document.getElementById("opsAvgServiceSub");
+
+  const SOUND_PREF_KEY = "queueflow_staff_sound_v1";
+  let soundEnabled = (() => {
+    try {
+      return localStorage.getItem(SOUND_PREF_KEY) === "true";
+    } catch {
+      return false;
+    }
+  })();
+  let audioCtx = null;
+  let speechTimer = null;
 
   let selectedCounter = QueueStore.getCounters()[0].id;
   let selectedServiceFilter = "all";
+
+  function getOrCreateAudioContext() {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!audioCtx) {
+      audioCtx = new AudioCtx();
+    }
+    if (audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  }
+
+  function playChime() {
+    if (!soundEnabled) return;
+    try {
+      const ctx = getOrCreateAudioContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+
+      [523.25, 659.25].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now + i * 0.14);
+        gain.gain.setValueAtTime(0.11, now + i * 0.14);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.14 + 0.35);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + i * 0.14);
+        osc.stop(now + i * 0.14 + 0.35);
+      });
+    } catch {
+      // Ignore audio restrictions
+    }
+  }
+
+  function speakText(message) {
+    if (!soundEnabled || !("speechSynthesis" in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(message);
+      utterance.lang = "en-US";
+      utterance.rate = 0.95;
+      utterance.pitch = 1;
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      // Ignore speech synthesis errors
+    }
+  }
+
+  function announceToken(token) {
+    if (!soundEnabled || !token) return;
+
+    if (speechTimer) {
+      clearTimeout(speechTimer);
+      speechTimer = null;
+    }
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+
+    playChime();
+
+    const customerName = (token.customerName || "").trim();
+    const counterName = token.counter || selectedCounter;
+    const announcement = customerName
+      ? `Token ${token.id}, ${customerName}, please proceed to ${counterName}.`
+      : `Token ${token.id}, please proceed to ${counterName}.`;
+
+    speechTimer = setTimeout(() => {
+      speakText(announcement);
+      speechTimer = null;
+    }, 450);
+  }
+
+  function updateSoundButtonUI() {
+    if (!soundToggleBtn) return;
+    if (soundEnabled) {
+      soundToggleBtn.textContent = "Disable Audio Sound";
+      soundToggleBtn.className = "btn btn-accent";
+    } else {
+      soundToggleBtn.textContent = "Enable Audio Sound";
+      soundToggleBtn.className = "btn btn-outline";
+    }
+  }
 
   function showFeedback(message, type = "info") {
     staffFeedback.className = `alert alert-${type}`;
@@ -66,7 +165,34 @@
     const analytics = QueueStore.getAnalytics();
     opsWaitingCount.textContent = analytics.waiting;
     opsServingCount.textContent = analytics.serving;
-    opsCompletedCount.textContent = analytics.completed;
+    opsCompletedCount.textContent = analytics.servedToday;
+    if (opsAvgServiceSub) {
+      opsAvgServiceSub.textContent = `Avg service: ~${analytics.avgServiceMinutes} min`;
+    }
+  }
+
+  function updateGraceTimerDisplay() {
+    const timerBox = document.getElementById("graceTimerBox");
+    if (!timerBox) return;
+    const activeToken = getActiveTokenForCounter(selectedCounter);
+    if (!activeToken || !activeToken.calledAt) return;
+
+    const elapsedSec = Math.max(0, Math.floor((Date.now() - activeToken.calledAt) / 1000));
+    const remainingSec = Math.max(0, 30 - elapsedSec);
+
+    if (remainingSec > 0) {
+      timerBox.className = "grace-timer-bar";
+      timerBox.innerHTML = `
+        <span>No-Show Grace Period</span>
+        <span class="grace-timer-count">${remainingSec}s remaining</span>
+      `;
+    } else {
+      timerBox.className = "grace-timer-bar is-expired";
+      timerBox.innerHTML = `
+        <span>Grace period expired &mdash; mark no-show or push back</span>
+        <span class="grace-timer-count">0s</span>
+      `;
+    }
   }
 
   function renderDesk() {
@@ -112,12 +238,14 @@
                 <span class="kv-value">${QueueStore.escapeHtml(activeToken.phone || "Not provided")}</span>
               </div>
             </div>
+            <div id="graceTimerBox" class="grace-timer-bar"></div>
           </div>
         </div>
       `;
 
+      updateGraceTimerDisplay();
       completeBtn.disabled = false;
-      swapDownBtn.disabled = false;
+      pushBackBtn.disabled = false;
       skipBtn.disabled = false;
     } else {
       deskStatusBadge.textContent = "Ready";
@@ -131,7 +259,7 @@
       `;
 
       completeBtn.disabled = true;
-      swapDownBtn.disabled = true;
+      pushBackBtn.disabled = true;
       skipBtn.disabled = true;
     }
 
@@ -147,7 +275,7 @@
     if (waiting.length === 0) {
       waitingTableBody.innerHTML = `
         <tr>
-          <td colspan="7" class="empty-state">No waiting tokens for the selected filter.</td>
+          <td colspan="6" class="empty-state">No waiting tokens for the selected filter.</td>
         </tr>
       `;
       return;
@@ -156,7 +284,6 @@
     waitingTableBody.innerHTML = waiting
       .map((t, index) => {
         const svc = QueueStore.getServiceById(t.serviceId);
-        const isLast = index === waiting.length - 1;
         return `
           <tr>
             <td class="tabular"><strong>#${index + 1}</strong></td>
@@ -169,30 +296,10 @@
             <td>${QueueStore.escapeHtml(svc.name)}</td>
             <td>${t.appointmentSlot ? `Appt (${QueueStore.escapeHtml(t.appointmentSlot)})` : QueueStore.escapeHtml(t.visitType)}</td>
             <td class="tabular text-muted">${QueueStore.formatWaitDuration(t.createdAt)}</td>
-            <td style="text-align: right;">
-              <button type="button" class="btn btn-warning-outline btn-sm" data-swap-id="${QueueStore.escapeHtml(t.id)}" ${isLast ? "disabled" : ""}>
-                Swap Down 2
-              </button>
-            </td>
           </tr>
         `;
       })
       .join("");
-
-    waitingTableBody.querySelectorAll("[data-swap-id]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const id = btn.dataset.swapId;
-        btn.disabled = true;
-        try {
-          await QueueStore.swapDownTwo(id);
-          showFeedback(`Moved ${id} down 2 places in the waiting queue.`, "info");
-          renderAll();
-        } catch (err) {
-          showFeedback(`Failed to swap ${id}: ${err.message}`, "warning");
-          renderAll();
-        }
-      });
-    });
   }
 
   function renderAllCounters() {
@@ -259,8 +366,12 @@
       btn.addEventListener("click", async () => {
         const id = btn.dataset.recallId;
         btn.disabled = true;
+        if (soundEnabled) getOrCreateAudioContext();
         try {
-          await QueueStore.recallToken(id, selectedCounter);
+          const recalled = await QueueStore.recallToken(id, selectedCounter);
+          if (recalled) {
+            announceToken(recalled);
+          }
           showFeedback(`Recalled token ${id} to ${selectedCounter}.`, "success");
           renderAll();
         } catch (err) {
@@ -291,9 +402,11 @@
 
   callNextBtn.addEventListener("click", async () => {
     callNextBtn.disabled = true;
+    if (soundEnabled) getOrCreateAudioContext();
     try {
       const called = await QueueStore.callNextToken(selectedCounter, selectedServiceFilter);
       if (called) {
+        announceToken(called);
         showFeedback(`Called token ${called.id} (${called.customerName}) to ${selectedCounter}.`, "info");
       } else {
         showFeedback("No waiting tokens match the selected filter.", "warning");
@@ -319,23 +432,25 @@
     }
   });
 
-  swapDownBtn.addEventListener("click", async () => {
+  pushBackBtn.addEventListener("click", async () => {
     const active = getActiveTokenForCounter(selectedCounter);
     if (!active) return;
-    swapDownBtn.disabled = true;
+    pushBackBtn.disabled = true;
+    if (soundEnabled) getOrCreateAudioContext();
     try {
       const res = await QueueStore.swapDownTwo(active.id, selectedCounter, selectedServiceFilter);
       if (res && res.promotedToken) {
+        announceToken(res.promotedToken);
         showFeedback(
-          `${active.id} moved down 2 places (running late). Promoted ${res.promotedToken.id} to ${selectedCounter}.`,
+          `Pushed ${active.id} back 2 spots in waiting queue. Called ${res.promotedToken.id} to ${selectedCounter}.`,
           "info"
         );
       } else {
-        showFeedback(`${active.id} returned to waiting queue.`, "info");
+        showFeedback(`Returned ${active.id} to the waiting queue.`, "info");
       }
       renderAll();
     } catch (err) {
-      showFeedback(`Failed to swap token: ${err.message}`, "warning");
+      showFeedback(`Failed to push back token: ${err.message}`, "warning");
       renderAll();
     }
   });
@@ -346,23 +461,53 @@
     skipBtn.disabled = true;
     try {
       await QueueStore.skipToken(active.id);
-      showFeedback(`Marked token ${active.id} as skipped. You can recall it anytime from the hold queue.`, "warning");
+      showFeedback(`Marked ${active.id} as No-Show (archived).`, "warning");
       renderAll();
     } catch (err) {
-      showFeedback(`Failed to skip token: ${err.message}`, "warning");
+      showFeedback(`Failed to mark no-show: ${err.message}`, "warning");
       renderAll();
     }
   });
 
+  if (soundToggleBtn) {
+    soundToggleBtn.addEventListener("click", () => {
+      soundEnabled = !soundEnabled;
+      try {
+        localStorage.setItem(SOUND_PREF_KEY, String(soundEnabled));
+      } catch {
+        // Ignore storage errors
+      }
+      updateSoundButtonUI();
+
+      if (soundEnabled) {
+        getOrCreateAudioContext();
+        playChime();
+        speakText("Audio announcements enabled.");
+        showFeedback("Audio sound enabled for token calls.", "success");
+      } else {
+        if (speechTimer) {
+          clearTimeout(speechTimer);
+          speechTimer = null;
+        }
+        if ("speechSynthesis" in window) {
+          window.speechSynthesis.cancel();
+        }
+        showFeedback("Audio sound disabled.", "info");
+      }
+    });
+  }
+
   if (logoutNavBtn) {
     logoutNavBtn.addEventListener("click", () => {
-      QueueAuth.logout("index.html");
+      QueueAuth.logout("staff-login.html");
     });
   }
 
   QueueStore.onStoreChange(renderAll);
   setInterval(renderWaitingTable, 30000);
+  setInterval(updateGraceTimerDisplay, 1000);
 
+  updateSoundButtonUI();
   populateControls();
   renderAll();
 })();
