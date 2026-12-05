@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QueueFlow — Admin Analytics</title>
+  <link rel="stylesheet" href="css/styles.css" />
+  <script src="js/auth.js"></script>
+  <script>QueueAuth.requireAuth();</script>
+</head>
+<body>
+  <header class="navbar">
+    <div class="navbar-inner">
+      <a href="index.html" class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 21h18" />
+            <path d="M5 21V7l7-4 7 4v14" />
+            <path d="M9 21v-6h6v6" />
+          </svg>
+        </span>
+        <span>
+          <span class="brand-name">QueueFlow</span>
+          <span class="brand-sub">Banking &amp; Civic Operations</span>
+        </span>
+      </a>
+      <nav class="nav-links" aria-label="Primary Navigation">
+        <a href="index.html" class="nav-link">Get Token</a>
+        <a href="track.html" class="nav-link">Track Token</a>
+        <a href="display.html" class="nav-link">Public Display</a>
+        <a href="staff.html" class="nav-link">Staff Desk</a>
+        <a href="admin.html" class="nav-link active">Admin</a>
+        <button type="button" class="nav-action-btn" id="logoutNavBtn">Logout</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="page-header">
+      <div>
+        <div class="eyebrow">Branch Performance</div>
+        <h1 class="page-title">Queue Analytics &amp; Operations Ledger</h1>
+        <p class="page-subtitle">Live analytics synced with Firebase Realtime Database across all branch counters.</p>
+      </div>
+      <div class="flex-row">
+        <button type="button" id="resetDemoBtn" class="btn btn-subtle">Reset Demo Data</button>
+      </div>
+    </div>
+
+    <div id="adminAlert" class="alert alert-success hidden"></div>
+
+    <!-- Summary KPI Cards -->
+    <section class="kpi-grid" id="kpiGrid">
+      <!-- Populated by js/admin.js -->
+    </section>
+
+    <!-- Live Chart.js Analytics Row -->
+    <div class="grid-2 mb-2">
+      <section class="panel">
+        <div class="panel-header">
+          <h2 class="panel-title">Tokens Served vs. Waiting &amp; Skipped</h2>
+          <span class="text-sm text-muted">By service type</span>
+        </div>
+        <div class="panel-body">
+          <div style="position: relative; height: 270px;">
+            <canvas id="serviceVolumeChart" aria-label="Bar chart of tokens served, waiting, and skipped by service"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h2 class="panel-title">Token Status Breakdown</h2>
+          <span class="text-sm text-muted" id="statusChartSummary">Live distribution</span>
+        </div>
+        <div class="panel-body">
+          <div style="position: relative; height: 270px;">
+            <canvas id="statusDoughnutChart" aria-label="Doughnut chart of token status breakdown"></canvas>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Counter Performance Table -->
+    <section class="panel mb-2">
+      <div class="panel-header">
+        <h2 class="panel-title">Counter Throughput</h2>
+        <span class="text-sm text-muted">Active &amp; completed per desk</span>
+      </div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Counter</th>
+              <th>Assigned Scope</th>
+              <th>Now Serving</th>
+              <th>Completed</th>
+            </tr>
+          </thead>
+          <tbody id="counterStatsBody">
+            <!-- Populated by js/admin.js -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Bottom Ledger & Activity Feed -->
+    <div class="layout-ops">
+      <section class="panel">
+        <div class="panel-header">
+          <h2 class="panel-title">Token Ledger</h2>
+          <select id="statusFilterSelect" class="form-control" style="width: auto; padding: 0.35rem 0.65rem; font-size: 0.84rem;">
+            <option value="all">All Statuses</option>
+            <option value="waiting">Waiting</option>
+            <option value="serving">Serving</option>
+            <option value="completed">Completed</option>
+            <option value="skipped">Skipped</option>
+          </select>
+        </div>
+        <div class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th>Token</th>
+                <th>Customer</th>
+                <th>Service</th>
+                <th>Status</th>
+                <th>Counter</th>
+                <th>Issued</th>
+                <th style="text-align: right;">Action</th>
+              </tr>
+            </thead>
+            <tbody id="allTokensBody">
+              <!-- Populated by js/admin.js -->
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <aside class="panel">
+        <div class="panel-header">
+          <h2 class="panel-title">Audit &amp; Activity Log</h2>
+        </div>
+        <div class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Event</th>
+              </tr>
+            </thead>
+            <tbody id="activityFeed">
+              <!-- Populated by js/admin.js -->
+            </tbody>
+          </table>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <footer class="footer">
+    QueueFlow &bull; Admin Analytics Dashboard
+  </footer>
+
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <script src="js/firebase-config.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/admin.js"></script>
+</body>
+</html>
