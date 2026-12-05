@@ -40,6 +40,7 @@
   <!-- Firebase Compat SDK & Shared QueueFlow Store -->
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+  <script src="js/auth.js"></script>
   <script src="js/firebase-config.js"></script>
   <script src="js/store.js"></script>
 </head>
@@ -129,6 +130,10 @@
         if (el) el.scrollIntoView({ behavior: "smooth" });
       };
 
+      const handleAdminPortalClick = () => {
+        window.location.href = QueueAuth.isAuthenticated() ? "staff.html" : "staff-login.html";
+      };
+
       return (
         <div className="min-h-screen flex flex-col">
           {/* Top Institutional Header */}
@@ -176,10 +181,10 @@
             </div>
           </header>
 
-          {/* Hero Section + 2 Centered Public Action Cards */}
+          {/* Hero Section + 3 One-Click Action Cards */}
           <section className="bg-white border-b border-[#e3e0d8]">
             <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12 sm:py-16">
-              <div className="max-w-2xl mx-auto text-center">
+              <div className="max-w-3xl">
                 <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded bg-[#faf9f6] border border-[#e3e0d8] text-xs font-semibold uppercase tracking-wider text-teal-civic mb-4">
                   <Icon name="ShieldCheck" className="w-3.5 h-3.5" />
                   Smart Queue &amp; Token Management
@@ -188,12 +193,12 @@
                   Faster branch visits with real-time digital tokens.
                 </h1>
                 <p className="mt-3 text-base sm:text-lg text-[#3f4b5e] leading-relaxed">
-                  Issue queue tickets in seconds, monitor live counter progress from anywhere, and track your turn in real time.
+                  Issue queue tickets in seconds, monitor live counter progress from anywhere, and coordinate teller operations in real time.
                 </p>
               </div>
 
-              {/* Two Centered One-Click Public Action Cards */}
-              <div className="mt-9 max-w-3xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-6">
+              {/* Three Prominent One-Click Action Cards */}
+              <div className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-5">
                 {/* 1. User Login */}
                 <a
                   href="index.html"
@@ -216,7 +221,30 @@
                   </div>
                 </a>
 
-                {/* 2. Live Queue Status */}
+                {/* 2. Admin Portal */}
+                <button
+                  type="button"
+                  onClick={handleAdminPortalClick}
+                  className="group text-left bg-[#faf9f6] hover:bg-white border border-[#e3e0d8] hover:border-navy rounded-lg p-6 transition-all shadow-sm flex flex-col justify-between"
+                >
+                  <div>
+                    <div className="w-10 h-10 rounded-md bg-white border border-[#ccc8bd] text-navy flex items-center justify-center mb-4">
+                      <Icon name="UserCog" className="w-5 h-5" />
+                    </div>
+                    <h2 className="text-lg font-bold text-navy group-hover:text-teal-civic transition-colors">
+                      Admin Portal
+                    </h2>
+                    <p className="mt-1.5 text-sm text-[#3f4b5e] leading-relaxed">
+                      Staff console to call the next waiting token, manage priority queues, and view analytics.
+                    </p>
+                  </div>
+                  <div className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-navy">
+                    Open staff &amp; admin console
+                    <Icon name="ArrowRight" className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+                  </div>
+                </button>
+
+                {/* 3. Live Queue Status */}
                 <button
                   type="button"
                   onClick={scrollToLiveStatus}
